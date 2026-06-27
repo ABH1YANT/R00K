@@ -1,11 +1,3 @@
-# Build output
-firmware/Debug/
-firmware/Release/
-
-# CubeIDE metadata
-firmware/.settings/
-firmware/*.launch
-
 # Temporary files
 *.o
 *.d
@@ -19,3 +11,33 @@ firmware/*.launch
 # OS
 .DS_Store
 Thumbs.db
+
+# ---------- Firmware ----------
+firmware/Debug/
+firmware/Release/
+firmware/.settings/
+firmware/*.launch
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ---------- ML ----------
+ml/data/raw/
+ml/models/checkpoints/
+ml/models/weights/
+*.pt
+*.pth
+
+# ---------- Logs ----------
+*.log
+ground_station/logs/*
+
+# Keep placeholders
+!**/.gitkeep
+
+# ---------- IDE ----------
+.vscode/
+.idea/
