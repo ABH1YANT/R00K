@@ -1,0 +1,21 @@
+# Build output
+firmware/Debug/
+firmware/Release/
+
+# CubeIDE metadata
+firmware/.settings/
+firmware/*.launch
+
+# Temporary files
+*.o
+*.d
+*.su
+*.map
+*.elf
+*.bin
+*.hex
+*.list
+
+# OS
+.DS_Store
+Thumbs.db
