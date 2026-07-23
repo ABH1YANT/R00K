@@ -1,34 +1,50 @@
 /**
- * @file motor.c/h
- * @brief Physical Actuation Layer
- * @details Responsible for:
- *          1. Quad-X Motor Mixing (converting Pitch/Roll/Yaw/Throttle to 4 motor speeds).
- *          2. PWM Signal Generation (TIM2).
- *          3. Safety Clamping (Ensuring signals never leave the 1000us-2000us range).
+ * @file motor.c
+ * @brief Physical Actuation Layer with Motor Desaturation
  */
 
 #include "motor.h"
 #include "main.h"
-#include "tim.h" // Created by CubeMX
+#include "tim.h"
 
 void Mix_Motors(CommandStruct* cmd, PID_Output* pid, uint16_t* pwm_out) {
-    // Quad-X Mixing Logic
-    // M1: Front Left (CW), M2: Front Right (CCW), M3: Rear Right (CW), M4: Rear Left (CCW)
+    float m[4];
+    m[0] = cmd->throttle + pid->pitch + pid->roll + pid->yaw;
+    m[1] = cmd->throttle + pid->pitch - pid->roll - pid->yaw;
+    m[2] = cmd->throttle - pid->pitch - pid->roll + pid->yaw;
+    m[3] = cmd->throttle - pid->pitch + pid->roll - pid->yaw;
 
-    pwm_out[0] = cmd->throttle + pid->m1 + pid->m2 + pid->m3; // Simplified for now
-    pwm_out[1] = cmd->throttle + pid->m1 - pid->m2 - pid->m3;
-    pwm_out[2] = cmd->throttle - pid->m1 - pid->m2 + pid->m3;
-    pwm_out[3] = cmd->throttle - pid->m1 + pid->m2 - pid->m3;
+    float max = m[0], min = m[0];
+    for(int i=1; i<4; i++) {
+        if(m[i] > max) max = m[i];
+        if(m[i] < min) min = m[i];
+    }
+
+    float range = max - min;
+
+    if (range > 1000.0f) {
+        // Scale stability to fit 1000us range, centered at requested throttle
+        float center = (float)cmd->throttle;
+        for(int i=0; i<4; i++) {
+            m[i] = ((m[i] - center) * (1000.0f / range)) + center;
+        }
+    } else {
+        // Shift the block to stay within 1000-2000
+        float offset = 0;
+        if (max > 2000.0f) offset = 2000.0f - max;
+        else if (min < 1000.0f) offset = 1000.0f - min;
+        for(int i=0; i<4; i++) m[i] += offset;
+    }
+
+    for(int i=0; i<4; i++) {
+        if(m[i] > 2000) m[i] = 2000;
+        if(m[i] < 1000) m[i] = 1000;
+        pwm_out[i] = (uint16_t)m[i];
+    }
 }
 
 void Set_Motor_PWM(uint16_t* pwm_out) {
-    for(int i=0; i<4; i++) {
-        // Hard Clamp 1000-2000us
-        if (pwm_out[i] < 1000) pwm_out[i] = 1000;
-        if (pwm_out[i] > 2000) pwm_out[i] = 2000;
-    }
-
-    // Write to Timer Registers (TIM2)
+    // Write directly to Timer 2 Capture Compare Registers
     TIM2->CCR1 = pwm_out[0];
     TIM2->CCR2 = pwm_out[1];
     TIM2->CCR3 = pwm_out[2];

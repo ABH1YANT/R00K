@@ -8,16 +8,20 @@
 
 #include "main.h"
 
-// PID Gain Structure
+#define PID_DT            0.0025f  // 400Hz
+#define PID_I_LIMIT       400.0f   // Anti-windup
+#define MAX_TARGET_ANGLE  30.0f    // Max tilt in degrees
+#define MAX_TARGET_YAW_RATE 150.0f // Max yaw speed in deg/s
+
 typedef struct {
     float Kp;
     float Ki;
     float Kd;
     float integral;
-    float prev_error;
+    float prev_measurement; // Used for Derivative on Measurement
 } PID_Config;
 
-// Function to compute PID corrections
-void Compute_PID(EulerAngles* attitude, CommandStruct* target, PID_Output* correction);
+void Compute_PID(EulerAngles* attitude, float gx, float gy, float gz, CommandStruct* target, PID_Output* correction);
+void Reset_PID(void); // New function
 
 #endif

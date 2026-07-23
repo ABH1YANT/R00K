@@ -12,10 +12,13 @@
 
 #include "main.h"
 
-// Function to be called every 400Hz cycle
+// Function prototypes
 void Update_State_Machine(CommandStruct* cmd, uint16_t vbat, uint32_t current_time_ms);
+uint16_t Compute_Descent_PWM(uint16_t vbat);
 
-// External reference to the state so other files can read it
+// External flags (Firmware 1 will set these)
+extern uint8_t IMU_READY;
+extern uint32_t FAULT_FLAGS;
 extern FlightState_t CurrentState;
 
 #endif

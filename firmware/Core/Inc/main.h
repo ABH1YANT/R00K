@@ -60,8 +60,11 @@ typedef struct {
     float yaw;
 } EulerAngles;
 
+/* USER CODE BEGIN ET */
 typedef struct {
-    float m1, m2, m3, m4;
+    float pitch;
+    float roll;
+    float yaw;
 } PID_Output;
 
 /* USER CODE END ET */

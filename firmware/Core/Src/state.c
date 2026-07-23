@@ -1,64 +1,63 @@
-/**
- * @file state.c/h
- * @brief Flight Logic & Safety State Machine
- * @details Responsible for:
- *          1. Managing transitions between IDLE, ARMED, DESCENT, and KILL.
- *          2. Enforcing arming safety checks (throttle low, arm flag set).
- *          3. Executing the controlled emergency descent ramp (100us/s throttle decay).
- */
-
 #include "state.h"
+#include "faults.h"
+#include "pid.h"
 
-// Internal counter for the descent ramp
-static uint32_t descent_counter = 0;
-static uint16_t descent_throttle = 0;
+static FlightState_t last_state = STATE_IDLE;
+static uint32_t recovery_timer = 0;
+static float smoothed_descent_pwm = 1500.0f;
+
+// Note: recovery_valid_packet_timer has been removed.
 
 void Update_State_Machine(CommandStruct* cmd, uint16_t vbat, uint32_t current_time_ms) {
+    uint8_t link_ok = (current_time_ms - Get_Last_Valid_Packet_Time() < 200);
+    uint8_t healthy = !Has_Active_Faults();
+
+    // Detect entry into DESCENT to initialize the smoothing filter
+    if (CurrentState == STATE_DESCENT && last_state != STATE_DESCENT) {
+        smoothed_descent_pwm = (float)cmd->throttle;
+    }
 
     switch (CurrentState) {
-
         case STATE_IDLE:
-            // Transition to ARMED:
-            // Must have ARM flag, Throttle at minimum, and no Kill flag
-            if (cmd->arm_flag && cmd->throttle <= 1050 && !cmd->kill_flag) {
+            if (cmd->arm_flag && cmd->throttle <= 1050 && !cmd->kill_flag &&
+                Is_IMU_Ready() && link_ok && healthy) {
+
+                Reset_PID(); // Immediate Reset
                 CurrentState = STATE_ARMED;
             }
             break;
 
         case STATE_ARMED:
-            // Check for manual KILL command
-            if (cmd->kill_flag) {
-                CurrentState = STATE_KILL;
-            }
-            // Battery or Link loss logic will be added in the Faults task
+            if (cmd->kill_flag) CurrentState = STATE_KILL;
             break;
 
         case STATE_DESCENT:
-            // Requirement: Decrease throttle by 5us every 20 loops (400Hz)
-            // 20 loops = 0.05 seconds. 5us / 0.05s = 100us per second.
-            descent_counter++;
-            if (descent_counter >= 20) {
-                descent_counter = 0;
-                if (descent_throttle > 1000) {
-                    descent_throttle -= 5;
-                } else {
-                    CurrentState = STATE_KILL; // Landed/Finished
-                }
-            }
-            // Override the pilot's throttle
-            cmd->throttle = descent_throttle;
+            float target_pwm = (float)Compute_Descent_PWM(vbat);
+            smoothed_descent_pwm = (0.98f * smoothed_descent_pwm) + (0.02f * target_pwm);
+            cmd->throttle = (uint16_t)smoothed_descent_pwm;
 
-            // Recovery: If link returns and battery is okay
-            if (!cmd->kill_flag && vbat > 10500) { // 10.5V in mV
-                CurrentState = STATE_ARMED;
+            // Recovery with Hysteresis (10.8V) and 200ms persistence
+            if (vbat > 10800 && link_ok && healthy) {
+                if (recovery_timer == 0) recovery_timer = current_time_ms;
+                else if (current_time_ms - recovery_timer >= 200) {
+
+                    Reset_PID(); // Immediate Reset on Recovery
+                    CurrentState = STATE_ARMED;
+                    recovery_timer = 0;
+                }
+            } else {
+                recovery_timer = 0;
             }
+
+            if (cmd->kill_flag) CurrentState = STATE_KILL;
             break;
 
         case STATE_KILL:
-            // Force everything to idle
             cmd->throttle = 1000;
             cmd->arm_flag = 0;
-            // No exit from STATE_KILL without a physical reset
+            cmd->kill_flag = 1;
             break;
     }
+
+    last_state = CurrentState;
 }

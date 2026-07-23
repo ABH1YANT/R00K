@@ -11,8 +11,9 @@
 
 #include "main.h"
 
-// Function to update the orientation estimate
-// raw_data: 14 bytes from MPU6050 (Accel X,Y,Z, Temp, Gyro X,Y,Z)
-void Update_AHRS(uint8_t* raw_data, EulerAngles* attitude);
+#define MADGWICK_BETA 0.1f
+#define SAMPLE_FREQ   400.0f
+
+void Update_AHRS(float ax, float ay, float az, float gx, float gy, float gz, EulerAngles* attitude);
 
 #endif

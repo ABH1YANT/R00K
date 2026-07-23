@@ -1,54 +1,71 @@
 /**
- * @file pid.h
+ * @file pid.h/c
  * @brief Cascaded PID Control System
  */
 
 #include "pid.h"
 
-// Initial Tuning Constants (These will need adjustment during flight tests)
-PID_Config roll_angle_pid  = {2.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-PID_Config roll_rate_pid   = {1.5f, 0.05f, 0.02f, 0.0f, 0.0f};
+// Tuning Parameters
+PID_Config roll_angle_pid  = {2.5f, 0.0f, 0.0f, 0.0f, 0.0f};
+PID_Config roll_rate_pid   = {1.2f, 0.05f, 0.015f, 0.0f, 0.0f};
 
-PID_Config pitch_angle_pid = {2.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-PID_Config pitch_rate_pid  = {1.5f, 0.05f, 0.02f, 0.0f, 0.0f};
+PID_Config pitch_angle_pid = {2.5f, 0.0f, 0.0f, 0.0f, 0.0f};
+PID_Config pitch_rate_pid  = {1.2f, 0.05f, 0.015f, 0.0f, 0.0f};
 
-PID_Config yaw_rate_pid    = {2.5f, 0.1f, 0.0f, 0.0f, 0.0f};
+PID_Config yaw_rate_pid    = {2.8f, 0.12f, 0.0f, 0.0f, 0.0f};
 
-float dt = 0.0025f; // 400Hz = 2.5ms
+static int16_t clamp_i16(int16_t v, int16_t min, int16_t max) {
+    if (v < min) return min;
+    if (v > max) return max;
+    return v;
+}
 
-float run_pid_axis(float target, float actual, PID_Config* config) {
+void Reset_PID(void) {
+    PID_Config* configs[] = {&roll_angle_pid, &roll_rate_pid, &pitch_angle_pid, &pitch_rate_pid, &yaw_rate_pid};
+    for(int i=0; i<5; i++) {
+        configs[i]->integral = 0.0f;
+        configs[i]->prev_measurement = 0.0f;
+    }
+}
+
+float run_pid(float target, float actual, PID_Config* config) {
     float error = target - actual;
 
-    // Proportional
+    // P-Term
     float P = config->Kp * error;
 
-    // Integral (with Anti-Windup)
-    config->integral += error * dt;
-    if (config->integral > 400) config->integral = 400;   // Clamp
-    if (config->integral < -400) config->integral = -400;
+    // I-Term
+    config->integral += error * PID_DT;
+    if (config->integral > PID_I_LIMIT) config->integral = PID_I_LIMIT;
+    if (config->integral < -PID_I_LIMIT) config->integral = -PID_I_LIMIT;
     float I = config->Ki * config->integral;
 
-    // Derivative
-    float D = config->Kd * (error - config->prev_error) / dt;
-    config->prev_error = error;
+    // D-Term (Derivative on Measurement)
+    float D = -config->Kd * (actual - config->prev_measurement) / PID_DT;
+    config->prev_measurement = actual;
 
     return P + I + D;
 }
 
-void Compute_PID(EulerAngles* attitude, CommandStruct* target, PID_Output* correction) {
+void Compute_PID(EulerAngles* attitude, float gx, float gy, float gz, CommandStruct* target, PID_Output* correction) {
 
-    // --- ROLL AXIS ---
-    // Outer Loop: Angle -> Target Rate
-    float target_roll_rate = run_pid_axis((float)target->roll, attitude->roll, &roll_angle_pid);
-    // Inner Loop: Rate -> Motor Adjustment
-    // (Note: In a real MPU6050 setup, you'd use raw Gyro data for 'actual' rate)
-    correction->m1 = run_pid_axis(target_roll_rate, 0, &roll_rate_pid); // m1 used as Roll output
+    // 1. Clamp and Normalize Joystick Inputs
+    int16_t p_in = clamp_i16(target->pitch, -32767, 32767);
+    int16_t r_in = clamp_i16(target->roll,  -32767, 32767);
+    int16_t y_in = clamp_i16(target->yaw,   -32767, 32767);
 
-    // --- PITCH AXIS ---
-    float target_pitch_rate = run_pid_axis((float)target->pitch, attitude->pitch, &pitch_angle_pid);
-    correction->m2 = run_pid_axis(target_pitch_rate, 0, &pitch_rate_pid); // m2 used as Pitch output
+    float desired_pitch = (p_in / 32767.0f) * MAX_TARGET_ANGLE;
+    float desired_roll  = (r_in / 32767.0f) * MAX_TARGET_ANGLE;
+    float desired_yaw_rate = (y_in / 32767.0f) * MAX_TARGET_YAW_RATE;
 
-    // --- YAW AXIS ---
-    // Yaw usually only has a Rate loop for stability
-    correction->m3 = run_pid_axis((float)target->yaw, 0, &yaw_rate_pid); // m3 used as Yaw output
+    // 2. Cascaded Loops (Roll)
+    float target_roll_rate = run_pid(desired_roll, attitude->roll, &roll_angle_pid);
+    correction->roll = run_pid(target_roll_rate, gx, &roll_rate_pid);
+
+    // 3. Cascaded Loops (Pitch)
+    float target_pitch_rate = run_pid(desired_pitch, attitude->pitch, &pitch_angle_pid);
+    correction->pitch = run_pid(target_pitch_rate, gy, &pitch_rate_pid);
+
+    // 4. Yaw Rate Loop
+    correction->yaw = run_pid(desired_yaw_rate, gz, &yaw_rate_pid);
 }
