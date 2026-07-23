@@ -21,7 +21,8 @@
 #include "i2c.h"
 
 /* USER CODE BEGIN 0 */
-
+// Array to hold the 14 bytes of raw IMU data (Accel, Temp, Gyro)
+uint8_t imu_rx_buffer[14];
 /* USER CODE END 0 */
 
 I2C_HandleTypeDef hi2c1;
@@ -144,6 +145,28 @@ void HAL_I2C_MspDeInit(I2C_HandleTypeDef* i2cHandle)
 }
 
 /* USER CODE BEGIN 1 */
+// ==========================================
+// Subtask 5.1: Wake up the MPU6050
+// ==========================================
+void Wakeup_MPU6050(void) {
+    // The MPU6050 starts in sleep mode.
+    // We must write 0x00 to the Power Management 1 register (0x6B) to wake it up.
+    uint8_t wakeup_data = 0x00;
+
+    // MPU6050 I2C address is 0x68. Shifted left by 1 for STM32 = 0xD0.
+    // We use a standard blocking write here because it only happens ONCE during bootup.
+    HAL_I2C_Mem_Write(&hi2c1, 0xD0, 0x6B, 1, &wakeup_data, 1, 100);
+}
+
+// ==========================================
+// Subtask 5.2: Start the 14-Byte DMA Burst Read
+// ==========================================
+void I2C1_Start_DMA_Read(uint8_t* rx_buffer) {
+    // We want to read 14 bytes starting from register 0x3B (ACCEL_XOUT_H).
+    // We use the HAL_DMA function because it is 100% NON-BLOCKING.
+    // The CPU triggers this and instantly goes back to flying the drone!
+    HAL_I2C_Mem_Read_DMA(&hi2c1, 0xD0, 0x3B, 1, rx_buffer, 14);
+}
 
 /* USER CODE END 1 */
 

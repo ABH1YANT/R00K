@@ -21,6 +21,12 @@
 #include "usart.h"
 
 /* USER CODE BEGIN 0 */
+// Global buffers for DMA
+uint8_t rx_buffer[64];
+uint8_t tx_buffer[64];
+
+// The background command struct updated by the RS-485 interrupt
+volatile CommandStruct BACKGROUND_COMMAND;
 
 /* USER CODE END 0 */
 
@@ -158,6 +164,46 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef* uartHandle)
 }
 
 /* USER CODE BEGIN 1 */
+/* USER CODE BEGIN 1 */
 
+void USART1_DMA_Start(void) {
+    // 1. Tell USART1 hardware that it is allowed to use DMA
+    USART1->CR3 |= USART_CR3_DMAR | USART_CR3_DMAT;
+
+    // 2. Configure RX DMA (Listening to Ground)
+    DMA2_Stream2->CR &= ~DMA_SxCR_EN;
+    while(DMA2_Stream2->CR & DMA_SxCR_EN);
+
+    DMA2_Stream2->PAR = (uint32_t)&USART1->DR;
+    DMA2_Stream2->M0AR = (uint32_t)rx_buffer;
+    DMA2_Stream2->NDTR = 64;
+    DMA2_Stream2->CR |= DMA_SxCR_EN;
+
+    // 3. Configure TX DMA (Talking to Ground)
+    DMA2_Stream7->CR &= ~DMA_SxCR_EN;
+    while(DMA2_Stream7->CR & DMA_SxCR_EN);
+
+    DMA2_Stream7->PAR = (uint32_t)&USART1->DR;
+    DMA2_Stream7->M0AR = (uint32_t)tx_buffer;
+
+    DMA2_Stream7->CR |= DMA_SxCR_TCIE;
+    NVIC_SetPriority(DMA2_Stream7_IRQn, 3);
+    NVIC_EnableIRQ(DMA2_Stream7_IRQn);
+}
+
+void Send_Telemetry(void) {
+    GPIOB->BSRR = GPIO_BSRR_BS0;
+    DMA2->HIFCR = DMA_HIFCR_CTCIF7;
+    DMA2_Stream7->NDTR = 7;
+    DMA2_Stream7->CR |= DMA_SxCR_EN;
+}
+
+void Get_Latest_Command(CommandStruct* dst) {
+    __disable_irq();
+    *dst = BACKGROUND_COMMAND;
+    __enable_irq();
+}
+
+/* USER CODE END 1 */
 /* USER CODE END 1 */
 

@@ -42,6 +42,10 @@ void MX_ADC1_Init(void);
 
 /* USER CODE BEGIN Prototypes */
 
+// Custom Bare-Metal ADC Functions
+void ADC1_DMA_Init(uint16_t* dma_buffer);
+uint16_t Get_Filtered_VBAT(void);
+
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus

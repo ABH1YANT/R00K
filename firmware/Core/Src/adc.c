@@ -21,7 +21,7 @@
 #include "adc.h"
 
 /* USER CODE BEGIN 0 */
-
+uint16_t adc_buffer[32];
 /* USER CODE END 0 */
 
 ADC_HandleTypeDef hadc1;
@@ -152,6 +152,60 @@ void HAL_ADC_MspDeInit(ADC_HandleTypeDef* adcHandle)
 }
 
 /* USER CODE BEGIN 1 */
+
+// ==========================================
+// Subtask 3.1: Start ADC and DMA
+// ==========================================
+void ADC1_DMA_Init(uint16_t* dma_buffer) {
+    // 1. Enable DMA2 Clock (ADC1 uses DMA2)
+    RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
+
+    // 2. Configure DMA2 Stream 0 (Hardwired to ADC1)
+    DMA2_Stream0->CR &= ~DMA_SxCR_EN; // Turn off to configure safely
+    while(DMA2_Stream0->CR & DMA_SxCR_EN);
+
+    DMA2_Stream0->PAR = (uint32_t)&ADC1->DR;       // Pick up from ADC Data Register
+    DMA2_Stream0->M0AR = (uint32_t)dma_buffer;     // Drop off in our array
+    DMA2_Stream0->NDTR = 32;                       // 32 samples
+
+    // Channel 0, Circular Mode, Memory Increment, 16-bit data size
+    DMA2_Stream0->CR = DMA_SxCR_CHSEL_0 | DMA_SxCR_CIRC | DMA_SxCR_MINC |
+                       (1 << DMA_SxCR_MSIZE_Pos) | (1 << DMA_SxCR_PSIZE_Pos);
+
+    DMA2_Stream0->CR |= DMA_SxCR_EN; // Turn DMA ON
+
+    // 3. Configure ADC1 for Continuous DMA Mode
+    ADC1->CR2 |= ADC_CR2_DDS;  // Keep sending DMA requests forever
+    ADC1->CR2 |= ADC_CR2_DMA;  // Enable ADC DMA mode
+    ADC1->CR2 |= ADC_CR2_CONT; // Continuous conversion mode
+
+    // 4. Start the ADC!
+    ADC1->CR2 |= ADC_CR2_SWSTART;
+}
+
+// ==========================================
+// Subtask 3.2: 32-Sample Moving Average
+// ==========================================
+uint16_t Get_Filtered_VBAT(void) {
+    uint32_t sum = 0;
+
+    // 1. Add up all 32 samples
+    for(int i = 0; i < 32; i++) {
+        sum += adc_buffer[i];
+    }
+
+    // 2. Divide by 32 to get the average
+    uint32_t avg_adc = sum / 32;
+
+    // 3. Convert ADC value (0-4095) to Pin Voltage (0-3300 mV)
+    float v_pin_mv = ((float)avg_adc * 3300.0f) / 4095.0f;
+
+    // 4. Multiply by Voltage Divider Ratio (Assuming 12.6V -> 3.0V ratio = 4.2)
+    // Note: You may need to tune this "4.2f" value later with a real multimeter!
+    uint16_t v_bat_mv = (uint16_t)(v_pin_mv * 4.2f);
+
+    return v_bat_mv;
+}
 
 /* USER CODE END 1 */
 

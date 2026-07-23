@@ -27,6 +27,7 @@ extern "C" {
 
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "packet_handler.h"
 
 /* USER CODE BEGIN Includes */
 
@@ -41,6 +42,11 @@ extern UART_HandleTypeDef huart1;
 void MX_USART1_UART_Init(void);
 
 /* USER CODE BEGIN Prototypes */
+
+// Custom RS-485 Bare-Metal Functions
+void USART1_DMA_Start(void);
+void Send_Telemetry(void);
+void Get_Latest_Command(CommandStruct* dst);
 
 /* USER CODE END Prototypes */
 

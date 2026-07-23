@@ -46,7 +46,10 @@ void MX_TIM6_Init(void);
 void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
 
 /* USER CODE BEGIN Prototypes */
-
+// Custom Bare-Metal Timer Functions
+void BareMetal_TIM6_Init(void);
+void BareMetal_TIM7_Init(void);
+uint32_t millis(void);
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus

@@ -21,7 +21,8 @@
 #include "tim.h"
 
 /* USER CODE BEGIN 0 */
-
+// Global variable to track system uptime in milliseconds
+volatile uint32_t system_uptime_ms = 0;
 /* USER CODE END 0 */
 
 TIM_HandleTypeDef htim2;
@@ -224,6 +225,69 @@ void HAL_TIM_Base_MspDeInit(TIM_HandleTypeDef* tim_baseHandle)
 }
 
 /* USER CODE BEGIN 1 */
+
+// ==========================================
+// Subtask 4.1: TIM6 Heartbeat (400 Hz)
+// ==========================================
+void BareMetal_TIM6_Init(void) {
+    // 1. Enable TIM6 Clock (APB1 Bus runs at 90MHz for timers)
+    RCC->APB1ENR |= RCC_APB1ENR_TIM6EN;
+
+    // 2. Set Prescaler (PSC) to 89.
+    // 90MHz / (89 + 1) = 1 MHz. (The timer now ticks once every 1 microsecond)
+    TIM6->PSC = 90 - 1;
+
+    // 3. Set Auto-Reload Register (ARR) to 2499.
+    // 2500 microseconds = 2.5 milliseconds = 400 Hz!
+    TIM6->ARR = 2500 - 1;
+
+    // 4. Enable the Update Interrupt (UIE)
+    TIM6->DIER |= TIM_DIER_UIE;
+
+    // 5. Set Priority and Enable in NVIC
+    // Priority 0 is the HIGHEST priority. The flight loop heartbeat is critical!
+    NVIC_SetPriority(TIM6_DAC_IRQn, 0);
+    NVIC_EnableIRQ(TIM6_DAC_IRQn);
+
+    // 6. Start the Timer
+    TIM6->CR1 |= TIM_CR1_CEN;
+}
+
+// ==========================================
+// Subtask 4.2: TIM7 Stopwatch (1 kHz)
+// ==========================================
+void BareMetal_TIM7_Init(void) {
+    // 1. Enable TIM7 Clock
+    RCC->APB1ENR |= RCC_APB1ENR_TIM7EN;
+
+    // 2. Set Prescaler to 1 MHz (1 tick = 1 microsecond)
+    TIM7->PSC = 90 - 1;
+
+    // 3. Set ARR to 999. (1000 microseconds = 1 millisecond = 1 kHz)
+    TIM7->ARR = 1000 - 1;
+
+    // 4. Enable the Update Interrupt
+    TIM7->DIER |= TIM_DIER_UIE;
+
+    // 5. Set Priority and Enable in NVIC (Priority 1, just below TIM6)
+    NVIC_SetPriority(TIM7_IRQn, 1);
+    NVIC_EnableIRQ(TIM7_IRQn);
+
+    // 6. Start the Timer
+    TIM7->CR1 |= TIM_CR1_CEN;
+}
+
+// ==========================================
+// Subtask 4.3: Safe Millisecond Access
+// ==========================================
+uint32_t millis(void) {
+    uint32_t ms;
+    // Hang the "Do Not Disturb" sign to prevent race conditions
+    __disable_irq();
+    ms = system_uptime_ms;
+    __enable_irq();
+    return ms;
+}
 
 /* USER CODE END 1 */
 
