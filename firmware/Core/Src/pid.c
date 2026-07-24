@@ -4,7 +4,7 @@
  */
 
 #include "pid.h"
-
+#include "faults.h"
 // Tuning Parameters
 PID_Config roll_angle_pid  = {2.5f, 0.0f, 0.0f, 0.0f, 0.0f};
 PID_Config roll_rate_pid   = {1.2f, 0.05f, 0.015f, 0.0f, 0.0f};
@@ -68,4 +68,17 @@ void Compute_PID(EulerAngles* attitude, float gx, float gy, float gz, CommandStr
 
     // 4. Yaw Rate Loop
     correction->yaw = run_pid(desired_yaw_rate, gz, &yaw_rate_pid);
+}
+uint16_t Compute_Descent_PWM(uint16_t vbat)
+{
+    /* Emergency kill */
+    if (vbat <= VBAT_KILL)
+        return 1000;
+
+    /* Gentle descent */
+    if (vbat <= VBAT_DESCENT)
+        return 1350;
+
+    /* Normal hold */
+    return 1500;
 }

@@ -29,9 +29,13 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "motor.h"
+#include "imu.h"
+#include "mpu6050.h"
 #include "state.h"
 #include "faults.h"
 #include "pid.h"
+#include <stdio.h>
+#include "core_cm4.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -57,7 +61,7 @@ FlightState_t CurrentState = STATE_IDLE;
 
 CommandStruct current_cmd = {1000, 0, 0, 0, 0, 0, 0};
 EulerAngles current_attitude = {0.0f, 0.0f, 0.0f};
-PID_Output pid_out = {0.0f, 0.0f, 0.0f, 0.0f};
+PID_Output pid_out = {0.0f, 0.0f, 0.0f};
 uint16_t motor_pwm[4] = {1000, 1000, 1000, 1000};
 
 uint32_t last_valid_packet_time = 0; // Yash (Firmware 1) will update this
@@ -72,10 +76,13 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-uint32_t millis(void) {
-    return HAL_GetTick(); // Since we set TIM7 as the SYS Timebase in CubeMX,
-                          // HAL_GetTick() now automatically uses TIM7.
+
+int __io_putchar(int ch)
+{
+    ITM_SendChar(ch);
+    return ch;
 }
+
 /* USER CODE END 0 */
 
 /**
@@ -122,35 +129,39 @@ int main(void)
 
   // Start the 400Hz Heartbeat Timer
   HAL_TIM_Base_Start_IT(&htim6);
+  printf("==== STM32 Boot ====\r\n");
+  printf("SystemCoreClock = %lu\r\n", SystemCoreClock);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  if (CONTROL_LOOP_READY) {
-      CONTROL_LOOP_READY = 0;
+  while(1)
+  {
+    if (CONTROL_LOOP_READY) {
+        CONTROL_LOOP_READY = 0;
 
-      // 1. Get physical units from Yash's sensor driver
-      float ax, ay, az, gx, gy, gz;
-      MPU6050_Get_Physics(&ax, &ay, &az, &gx, &gy, &gz);
+        // 1. Get physical units from Yash's sensor driver
+        float ax, ay, az, gx, gy, gz;
+        MPU6050_Get_Physics(&ax, &ay, &az, &gx, &gy, &gz);
 
-      // 2. Update AHRS with floats
-      Update_AHRS(ax, ay, az, gx, gy, gz, &current_attitude);
+        // 2. Update AHRS with floats
+        Update_AHRS(ax, ay, az, gx, gy, gz, &current_attitude);
 
-      // 3. Run Health Checks
-      Check_Battery_Faults(vbat_mv);
-      Check_Kinematic_Kill(current_attitude.pitch, current_attitude.roll);
-      Update_State_Machine(&current_cmd, vbat_mv, millis());
+        // 3. Run Health Checks
+        Check_Battery_Faults(vbat_mv);
+        Check_Kinematic_Kill(current_attitude.pitch, current_attitude.roll);
+        Update_State_Machine(&current_cmd, vbat_mv, millis());
 
-      // 4. Flight Control
-      if (CurrentState == STATE_ARMED || CurrentState == STATE_DESCENT) {
-          // Pass gyro rates (gx, gy, gz) into PID for the inner loop
-          Compute_PID(&current_attitude, gx, gy, gz, &current_cmd, &pid_out);
-          Mix_Motors(&current_cmd, &pid_out, motor_pwm);
-          Set_Motor_PWM(motor_pwm);
-      } else {
-          uint16_t off_pwm[4] = {1000, 1000, 1000, 1000};
-          Set_Motor_PWM(off_pwm);
-      }
+        // 4. Flight Control
+        if (CurrentState == STATE_ARMED || CurrentState == STATE_DESCENT) {
+            // Pass gyro rates (gx, gy, gz) into PID for the inner loop
+            Compute_PID(&current_attitude, gx, gy, gz, &current_cmd, &pid_out);
+            Mix_Motors(&current_cmd, &pid_out, motor_pwm);
+            Set_Motor_PWM(motor_pwm);
+        } else {
+            uint16_t off_pwm[4] = {1000, 1000, 1000, 1000};
+            Set_Motor_PWM(off_pwm);
+        }
   }
     /* USER CODE END WHILE */
 

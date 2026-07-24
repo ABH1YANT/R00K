@@ -12,7 +12,7 @@
 #define PID_I_LIMIT       400.0f   // Anti-windup
 #define MAX_TARGET_ANGLE  30.0f    // Max tilt in degrees
 #define MAX_TARGET_YAW_RATE 150.0f // Max yaw speed in deg/s
-
+uint16_t Compute_Descent_PWM(uint16_t vbat);
 typedef struct {
     float Kp;
     float Ki;

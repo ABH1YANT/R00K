@@ -5,7 +5,9 @@
 
 #include "faults.h"
 #include "state.h"
-
+#include <math.h>
+#include "imu.h"
+#include "mpu6050.h"
 // Persistence Timers
 static uint32_t vbat_kill_timer = 0;
 static uint32_t kinematic_kill_timer = 0;

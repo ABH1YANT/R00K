@@ -1,12 +1,12 @@
 #include "state.h"
 #include "faults.h"
 #include "pid.h"
-
+#include "mpu6050.h"
+#include "packet_handler.h"
 static FlightState_t last_state = STATE_IDLE;
 static uint32_t recovery_timer = 0;
 static float smoothed_descent_pwm = 1500.0f;
 
-// Note: recovery_valid_packet_timer has been removed.
 
 void Update_State_Machine(CommandStruct* cmd, uint16_t vbat, uint32_t current_time_ms) {
     uint8_t link_ok = (current_time_ms - Get_Last_Valid_Packet_Time() < 200);

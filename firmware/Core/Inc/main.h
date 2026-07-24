@@ -21,14 +21,14 @@
 /* Define to prevent recursive inclusion -------------------------------------*/
 #ifndef __MAIN_H
 #define __MAIN_H
-
+#define DEBUG_ENABLE 1
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Includes ------------------------------------------------------------------*/
 #include "stm32f4xx_hal.h"
-
+#include <stdio.h>
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
@@ -76,14 +76,19 @@ typedef struct {
 
 /* Exported macro ------------------------------------------------------------*/
 /* USER CODE BEGIN EM */
-
+#if DEBUG_ENABLE
+    #define DEBUG_PRINT(...) \
+        do { printf(__VA_ARGS__); } while (0)
+#else
+    #define DEBUG_PRINT(...)
+#endif
 /* USER CODE END EM */
 
 /* Exported functions prototypes ---------------------------------------------*/
 void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
-
+uint32_t millis(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/

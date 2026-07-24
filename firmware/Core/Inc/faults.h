@@ -12,13 +12,15 @@
 
 #include "main.h"
 
-// Thresholds from 03_firmware_architecture.txt
-#define VBAT_WARNING  10800  // 10.8V
-#define VBAT_DESCENT  10500  // 10.5V
-#define VBAT_KILL     10200  // 10.2V
+#define VBAT_WARNING 10800
+#define VBAT_DESCENT 10500
+#define VBAT_KILL    10200
 
 void Check_Battery_Faults(uint16_t vbat);
 void Check_Link_Faults(uint32_t last_packet_time_ms);
 void Check_Kinematic_Kill(float pitch, float roll);
+
+/* Add this */
+uint8_t Has_Active_Faults(void);
 
 #endif
