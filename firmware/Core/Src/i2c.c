@@ -21,8 +21,16 @@
 #include "i2c.h"
 
 /* USER CODE BEGIN 0 */
-// Array to hold the 14 bytes of raw IMU data (Accel, Temp, Gyro)
-uint8_t imu_rx_buffer[14];
+#include "imu.h"
+
+// MPU6050 Hardware Constants
+#define MPU6050_I2C_ADDR        0xD0    // Device address (0x68 << 1)
+#define MPU6050_PWR_MGMT_1      0x6B    // Power management register
+#define MPU6050_ACCEL_XOUT_H    0x3B    // First data register (Accel X High)
+#define MPU6050_BURST_LENGTH    14      // 6 Accel + 2 Temp + 6 Gyro bytes
+
+// Array to hold the raw IMU data
+uint8_t imu_rx_buffer[MPU6050_BURST_LENGTH];
 /* USER CODE END 0 */
 
 I2C_HandleTypeDef hi2c1;
@@ -145,28 +153,33 @@ void HAL_I2C_MspDeInit(I2C_HandleTypeDef* i2cHandle)
 }
 
 /* USER CODE BEGIN 1 */
-// ==========================================
-// Subtask 5.1: Wake up the MPU6050
-// ==========================================
+
+/**
+ * @brief Wakes up the MPU6050 from sleep mode.
+ * Uses a blocking write as this is part of the critical initialization sequence.
+ */
 void Wakeup_MPU6050(void) {
-    // The MPU6050 starts in sleep mode.
-    // We must write 0x00 to the Power Management 1 register (0x6B) to wake it up.
     uint8_t wakeup_data = 0x00;
 
-    // MPU6050 I2C address is 0x68. Shifted left by 1 for STM32 = 0xD0.
-    // We use a standard blocking write here because it only happens ONCE during bootup.
-    HAL_I2C_Mem_Write(&hi2c1, 0xD0, 0x6B, 1, &wakeup_data, 1, 100);
+    // Write 0x00 to PWR_MGMT_1 to clear the SLEEP bit
+    if (HAL_I2C_Mem_Write(&hi2c1, MPU6050_I2C_ADDR, MPU6050_PWR_MGMT_1, 
+                          I2C_MEMADD_SIZE_8BIT, &wakeup_data, 1, 100) != HAL_OK) {
+        // Propagate failure to the IMU fault handling mechanism
+        Set_IMU_Fault_Status(1);
+    }
 }
 
-// ==========================================
-// Subtask 5.2: Start the 14-Byte DMA Burst Read
-// ==========================================
+/**
+ * @brief Initiates a non-blocking DMA burst read of all IMU sensors.
+ * Reads 14 bytes starting from the Accelerometer X High register.
+ */
 void I2C1_Start_DMA_Read(uint8_t* rx_buffer) {
-    // We want to read 14 bytes starting from register 0x3B (ACCEL_XOUT_H).
-    // We use the HAL_DMA function because it is 100% NON-BLOCKING.
-    // The CPU triggers this and instantly goes back to flying the drone!
-    HAL_I2C_Mem_Read_DMA(&hi2c1, 0xD0, 0x3B, 1, rx_buffer, 14);
+    // Trigger the I2C DMA peripheral to pull sensor data into memory
+    if (HAL_I2C_Mem_Read_DMA(&hi2c1, MPU6050_I2C_ADDR, MPU6050_ACCEL_XOUT_H, 
+                             I2C_MEMADD_SIZE_8BIT, rx_buffer, MPU6050_BURST_LENGTH) != HAL_OK) {
+        // Propagate failure to the IMU fault handling mechanism
+        Set_IMU_Fault_Status(1);
+    }
 }
 
 /* USER CODE END 1 */
-

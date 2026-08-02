@@ -17,17 +17,28 @@
   ******************************************************************************
   */
 /* USER CODE END Header */
+
 /* Includes ------------------------------------------------------------------*/
 #include "usart.h"
 
 /* USER CODE BEGIN 0 */
+#include "state.h"           // For CommandStruct
+#include "packet_handler.h"  // For Parse_Command_Packet
+
+#define TELEMETRY_PACKET_SIZE 7
+#define RX_BUFFER_SIZE        64
+#define TX_BUFFER_SIZE        64
+#define EXPECTED_CMD_LEN      12
+
 // Global buffers for DMA
-uint8_t rx_buffer[64];
-uint8_t tx_buffer[64];
+uint8_t rx_buffer[RX_BUFFER_SIZE];
+uint8_t tx_buffer[TX_BUFFER_SIZE];
+
+// Updated by main.c for link-loss detection
+extern uint32_t last_valid_packet_time;
 
 // The background command struct updated by the RS-485 interrupt
 volatile CommandStruct BACKGROUND_COMMAND;
-
 /* USER CODE END 0 */
 
 UART_HandleTypeDef huart1;
@@ -35,17 +46,8 @@ DMA_HandleTypeDef hdma_usart1_rx;
 DMA_HandleTypeDef hdma_usart1_tx;
 
 /* USART1 init function */
-
 void MX_USART1_UART_Init(void)
 {
-
-  /* USER CODE BEGIN USART1_Init 0 */
-
-  /* USER CODE END USART1_Init 0 */
-
-  /* USER CODE BEGIN USART1_Init 1 */
-
-  /* USER CODE END USART1_Init 1 */
   huart1.Instance = USART1;
   huart1.Init.BaudRate = 115200;
   huart1.Init.WordLength = UART_WORDLENGTH_8B;
@@ -58,24 +60,14 @@ void MX_USART1_UART_Init(void)
   {
     Error_Handler();
   }
-  /* USER CODE BEGIN USART1_Init 2 */
-
-  /* USER CODE END USART1_Init 2 */
-
 }
 
 void HAL_UART_MspInit(UART_HandleTypeDef* uartHandle)
 {
-
   GPIO_InitTypeDef GPIO_InitStruct = {0};
   if(uartHandle->Instance==USART1)
   {
-  /* USER CODE BEGIN USART1_MspInit 0 */
-
-  /* USER CODE END USART1_MspInit 0 */
-    /* USART1 clock enable */
     __HAL_RCC_USART1_CLK_ENABLE();
-
     __HAL_RCC_GPIOA_CLK_ENABLE();
     /**USART1 GPIO Configuration
     PA9     ------> USART1_TX
@@ -125,85 +117,95 @@ void HAL_UART_MspInit(UART_HandleTypeDef* uartHandle)
 
     __HAL_LINKDMA(uartHandle,hdmatx,hdma_usart1_tx);
 
-    /* USART1 interrupt Init */
     HAL_NVIC_SetPriority(USART1_IRQn, 1, 0);
     HAL_NVIC_EnableIRQ(USART1_IRQn);
-  /* USER CODE BEGIN USART1_MspInit 1 */
-
-  /* USER CODE END USART1_MspInit 1 */
   }
 }
 
 void HAL_UART_MspDeInit(UART_HandleTypeDef* uartHandle)
 {
-
   if(uartHandle->Instance==USART1)
   {
-  /* USER CODE BEGIN USART1_MspDeInit 0 */
-
-  /* USER CODE END USART1_MspDeInit 0 */
-    /* Peripheral clock disable */
     __HAL_RCC_USART1_CLK_DISABLE();
-
-    /**USART1 GPIO Configuration
-    PA9     ------> USART1_TX
-    PA10     ------> USART1_RX
-    */
     HAL_GPIO_DeInit(GPIOA, GPIO_PIN_9|GPIO_PIN_10);
-
-    /* USART1 DMA DeInit */
     HAL_DMA_DeInit(uartHandle->hdmarx);
     HAL_DMA_DeInit(uartHandle->hdmatx);
-
-    /* USART1 interrupt Deinit */
     HAL_NVIC_DisableIRQ(USART1_IRQn);
-  /* USER CODE BEGIN USART1_MspDeInit 1 */
-
-  /* USER CODE END USART1_MspDeInit 1 */
   }
 }
 
 /* USER CODE BEGIN 1 */
-/* USER CODE BEGIN 1 */
 
+/**
+  * @brief Starts the UART DMA reception using Idle Line detection.
+  */
 void USART1_DMA_Start(void) {
-    // 1. Tell USART1 hardware that it is allowed to use DMA
-    USART1->CR3 |= USART_CR3_DMAR | USART_CR3_DMAT;
-
-    // 2. Configure RX DMA (Listening to Ground)
-    DMA2_Stream2->CR &= ~DMA_SxCR_EN;
-    while(DMA2_Stream2->CR & DMA_SxCR_EN);
-
-    DMA2_Stream2->PAR = (uint32_t)&USART1->DR;
-    DMA2_Stream2->M0AR = (uint32_t)rx_buffer;
-    DMA2_Stream2->NDTR = 64;
-    DMA2_Stream2->CR |= DMA_SxCR_EN;
-
-    // 3. Configure TX DMA (Talking to Ground)
-    DMA2_Stream7->CR &= ~DMA_SxCR_EN;
-    while(DMA2_Stream7->CR & DMA_SxCR_EN);
-
-    DMA2_Stream7->PAR = (uint32_t)&USART1->DR;
-    DMA2_Stream7->M0AR = (uint32_t)tx_buffer;
-
-    DMA2_Stream7->CR |= DMA_SxCR_TCIE;
-    NVIC_SetPriority(DMA2_Stream7_IRQn, 3);
-    NVIC_EnableIRQ(DMA2_Stream7_IRQn);
+    HAL_UARTEx_ReceiveToIdle_DMA(&huart1, rx_buffer, RX_BUFFER_SIZE);
+    
+    // Disable Half-Transfer interrupt to reduce CPU load
+    __HAL_DMA_DISABLE_IT(huart1.hdmarx, DMA_IT_HT);
 }
 
+/**
+  * @brief HAL Callback for Rx Event (IDLE line or buffer full).
+  */
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size) {
+    if (huart->Instance == USART1) {
+        CommandStruct temp_cmd;
+
+        // Use macro for length validation
+        if (Size == EXPECTED_CMD_LEN) {
+            if (Parse_Command_Packet(rx_buffer, Size, &temp_cmd)) {
+                // Protect the write to BACKGROUND_COMMAND to ensure atomicity
+                uint32_t primask = __get_PRIMASK();
+                __disable_irq();
+
+                BACKGROUND_COMMAND = temp_cmd;
+                last_valid_packet_time = HAL_GetTick();
+
+                if (!primask) {
+                    __enable_irq();
+                }
+            }
+        }
+    }
+}
+
+/**
+  * @brief Transmits telemetry data via DMA.
+  */
 void Send_Telemetry(void) {
-    GPIOB->BSRR = GPIO_BSRR_BS0;
-    DMA2->HIFCR = DMA_HIFCR_CTCIF7;
-    DMA2_Stream7->NDTR = 7;
-    DMA2_Stream7->CR |= DMA_SxCR_EN;
+    if (huart1.gState == HAL_UART_STATE_READY) {
+        // Set RS-485 Driver Enable (DE) high
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_SET);
+        
+        // Start DMA transmission using macro for size
+        if (HAL_UART_Transmit_DMA(&huart1, tx_buffer, TELEMETRY_PACKET_SIZE) != HAL_OK) {
+            HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_RESET);
+        }
+    }
 }
 
+/**
+  * @brief Thread-safe copy of the latest command for the main loop.
+  */
 void Get_Latest_Command(CommandStruct* dst) {
+    uint32_t primask = __get_PRIMASK();
     __disable_irq();
     *dst = BACKGROUND_COMMAND;
-    __enable_irq();
+    if (!primask) __enable_irq();
 }
 
-/* USER CODE END 1 */
-/* USER CODE END 1 */
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
+    if (huart->Instance == USART1) {
+        // Set RS-485 Driver Enable (DE) low
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_RESET);
+    }
+}
 
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
+    if (huart->Instance == USART1) {
+        USART1_DMA_Start(); // Restart on bus error
+    }
+}
+/* USER CODE END 1 */

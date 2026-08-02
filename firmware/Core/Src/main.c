@@ -56,16 +56,22 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-volatile uint8_t CONTROL_LOOP_READY = 0;
-FlightState_t CurrentState = STATE_IDLE;
+volatile uint8_t CONTROL_LOOP_READY = 0; // Set by 400Hz Timer (TIM6)
+volatile uint8_t IMU_DATA_READY = 0;    // Set by I2C DMA Callback
 
+// External buffers defined in peripheral C files
+extern uint16_t adc_buffer[32];      
+extern uint8_t imu_rx_buffer[14];    
+
+// Global Telemetry and State
+FlightState_t CurrentState = STATE_IDLE;
 CommandStruct current_cmd = {1000, 0, 0, 0, 0, 0, 0};
 EulerAngles current_attitude = {0.0f, 0.0f, 0.0f};
 PID_Output pid_out = {0.0f, 0.0f, 0.0f};
 uint16_t motor_pwm[4] = {1000, 1000, 1000, 1000};
 
-uint32_t last_valid_packet_time = 0; // Yash (Firmware 1) will update this
-uint16_t vbat_mv = 12000;            // Placeholder: 12.0V
+uint32_t last_valid_packet_time = 0; 
+uint16_t vbat_mv = 12000;            
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -122,49 +128,74 @@ int main(void)
   MX_TIM6_Init();
   MX_CRC_Init();
   /* USER CODE BEGIN 2 */
+  // 1. Start PWM for Motors
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2);
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_4);
 
-  // Start the 400Hz Heartbeat Timer
+  // 2. Hardware Wakeup & DMA Initialization
+  Wakeup_MPU6050();
+  ADC1_DMA_Init(adc_buffer);
+  
+  // 3. Trigger the very first IMU read
+  I2C1_Start_DMA_Read(imu_rx_buffer);
+
+  // 4. Start the 400Hz Heartbeat Timer
   HAL_TIM_Base_Start_IT(&htim6);
-  printf("==== STM32 Boot ====\r\n");
-  printf("SystemCoreClock = %lu\r\n", SystemCoreClock);
+
+  printf("==== STM32 Boot Complete ====\r\n");
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while(1)
   {
+    // --- 400 Hz Heartbeat (Gated by TIM6) ---
     if (CONTROL_LOOP_READY) {
         CONTROL_LOOP_READY = 0;
 
-        // 1. Get physical units from Yash's sensor driver
-        float ax, ay, az, gx, gy, gz;
-        MPU6050_Get_Physics(&ax, &ay, &az, &gx, &gy, &gz);
-
-        // 2. Update AHRS with floats
-        Update_AHRS(ax, ay, az, gx, gy, gz, &current_attitude);
-
-        // 3. Run Health Checks
+        // A. SYSTEM HEALTH (Always run at 400Hz)
+        vbat_mv = Get_Filtered_VBAT();
         Check_Battery_Faults(vbat_mv);
-        Check_Kinematic_Kill(current_attitude.pitch, current_attitude.roll);
-        Update_State_Machine(&current_cmd, vbat_mv, millis());
+        
+        // Update state machine (handles Link loss and Battery failsafes)
+        Update_State_Machine(&current_cmd, vbat_mv, HAL_GetTick());
 
-        // 4. Flight Control
+        // B. IMU-DEPENDENT PROCESSING (Gated by DMA Completion)
+        if (IMU_DATA_READY) {
+            IMU_DATA_READY = 0;
+            
+            float ax, ay, az, gx, gy, gz;
+            // Decode raw DMA buffer into physical units
+            MPU6050_Get_Physics(&ax, &ay, &az, &gx, &gy, &gz);
+
+            // Update attitude estimate (AHRS)
+            Update_AHRS(ax, ay, az, gx, gy, gz, &current_attitude);
+
+            // Only update PID and Motor Mixing if we have fresh sensor data
+            if (CurrentState == STATE_ARMED || CurrentState == STATE_DESCENT) {
+                Compute_PID(&current_attitude, gx, gy, gz, &current_cmd, &pid_out);
+                Mix_Motors(&current_cmd, &pid_out, motor_pwm);
+            }
+
+            // Trigger the next asynchronous DMA read
+            I2C1_Start_DMA_Read(imu_rx_buffer);
+        }
+
+        // C. SAFETY & OUTPUT (Always run at 400Hz)
+        // Check kinematic limits using the most recent attitude available
+        Check_Kinematic_Kill(current_attitude.pitch, current_attitude.roll);
+
+        // Apply motor outputs or force safety idle
         if (CurrentState == STATE_ARMED || CurrentState == STATE_DESCENT) {
-            // Pass gyro rates (gx, gy, gz) into PID for the inner loop
-            Compute_PID(&current_attitude, gx, gy, gz, &current_cmd, &pid_out);
-            Mix_Motors(&current_cmd, &pid_out, motor_pwm);
             Set_Motor_PWM(motor_pwm);
         } else {
             uint16_t off_pwm[4] = {1000, 1000, 1000, 1000};
             Set_Motor_PWM(off_pwm);
         }
-  }
+    }
     /* USER CODE END WHILE */
-
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
@@ -224,7 +255,16 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
-
+/**
+  * @brief  I2C Memory Rx complete callback.
+  * @param  hi2c: I2C handle
+  */
+void HAL_I2C_MemRxCpltCallback(I2C_HandleTypeDef *hi2c)
+{
+    if (hi2c->Instance == I2C1) {
+        IMU_DATA_READY = 1;
+    }
+}
 /* USER CODE END 4 */
 
 /**
