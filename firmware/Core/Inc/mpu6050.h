@@ -1,22 +1,25 @@
+/**
+ * @file mpu6050.h
+ * @brief MPU6050 Data Processing Layer Header
+ */
+
 #ifndef MPU6050_H
 #define MPU6050_H
 
 #include "main.h"
 
+/* ===== MPU6050 Register Map & Constants ===== */
 #define MPU6050_ADDR        0xD0
 #define PWR_MGMT_1_REG      0x6B
 #define ACCEL_XOUT_H_REG    0x3B
 #define GYRO_XOUT_H_REG     0x43
 
-uint8_t MPU6050_Init(I2C_HandleTypeDef *hi2c);
-uint8_t MPU6050_Read_Accel(I2C_HandleTypeDef *hi2c, float *accel_data);
-uint8_t MPU6050_Read_Gyro(I2C_HandleTypeDef *hi2c, float *gyro_data);
+/* ===== Core Data Acquisition API ===== */
 
-void MPU6050_Calibrate_Gyro(I2C_HandleTypeDef *hi2c);
-uint8_t MPU6050_Compute_Angles(I2C_HandleTypeDef *hi2c, float *roll, float *pitch);
-
-/* ===== Wrapper API expected by the flight controller ===== */
-
+/**
+ * @brief Decodes the raw 14-byte DMA buffer into physical units (g and rad/s).
+ * @note This function is non-blocking and relies on the DMA buffer populated by i2c.c
+ */
 void MPU6050_Get_Physics(float *ax,
                          float *ay,
                          float *az,
@@ -24,8 +27,26 @@ void MPU6050_Get_Physics(float *ax,
                          float *gy,
                          float *gz);
 
+/* ===== Status & Fault Management API ===== */
+
+/**
+ * @brief Returns 1 if the IMU has been successfully awakened.
+ */
 uint8_t Is_IMU_Ready(void);
 
+/**
+ * @brief Updates the readiness status. Called by i2c.c after successful wakeup.
+ */
+void Set_IMU_Ready(uint8_t status);
+
+/**
+ * @brief Returns 1 if a sensor fault or communication failure is detected.
+ */
 uint8_t Get_IMU_Fault_Status(void);
 
-#endif  
+/**
+ * @brief Sets the fault status. Called by i2c.c if DMA or I2C transactions fail.
+ */
+void Set_IMU_Fault_Status(uint8_t status);
+
+#endif /* MPU6050_H */

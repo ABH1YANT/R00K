@@ -19,6 +19,7 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "i2c.h"
+#include "mpu6050.h"
 
 /* USER CODE BEGIN 0 */
 #include "imu.h"
