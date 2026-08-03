@@ -1,23 +1,3 @@
-/* USER CODE BEGIN Header */
-/**
-  ******************************************************************************
-  * @file    usart.h
-  * @brief   This file contains all the function prototypes for
-  *          the usart.c file
-  ******************************************************************************
-  * @attention
-  *
-  * Copyright (c) 2026 STMicroelectronics.
-  * All rights reserved.
-  *
-  * This software is licensed under terms that can be found in the LICENSE file
-  * in the root directory of this software component.
-  * If no LICENSE file comes with this software, it is provided AS-IS.
-  *
-  ******************************************************************************
-  */
-/* USER CODE END Header */
-/* Define to prevent recursive inclusion -------------------------------------*/
 #ifndef __USART_H__
 #define __USART_H__
 
@@ -25,34 +5,28 @@
 extern "C" {
 #endif
 
-/* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "packet_handler.h"
 
-/* USER CODE BEGIN Includes */
-
-/* USER CODE END Includes */
-
 extern UART_HandleTypeDef huart1;
-
-/* USER CODE BEGIN Private defines */
-
-/* USER CODE END Private defines */
+extern UART_HandleTypeDef huart2;
 
 void MX_USART1_UART_Init(void);
+void MX_USART2_UART_Init(void);
 
-/* USER CODE BEGIN Prototypes */
-
-// Custom RS-485 Bare-Metal Functions
+// USART1 (RS-485) Functions
 void USART1_DMA_Start(void);
-void Send_Telemetry(void);
-void Get_Latest_Command(CommandStruct* dst);
+void Send_Telemetry_Buffer(uint16_t len);
 
-/* USER CODE END Prototypes */
+// USART2 (USB Virtual COM Port) Functions
+void USART2_DMA_Start(void);
+void Send_Telemetry_Buffer_USB(uint16_t len);
+
+// Shared Command Logic
+void Get_Latest_Command(CommandStruct* dst);
 
 #ifdef __cplusplus
 }
 #endif
 
 #endif /* __USART_H__ */
-

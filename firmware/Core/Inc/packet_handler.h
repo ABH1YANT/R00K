@@ -1,19 +1,14 @@
-/**
- * @file packet_handler.h
- * @brief GCS Communication Protocol Handler
- */
-
 #ifndef PACKET_HANDLER_H
 #define PACKET_HANDLER_H
 
 #include <stdint.h>
 #include "state.h"
-#include "test_ahrs.h" // Required for AHRS_Diag_Data struct
+#include "test_ahrs.h"
 
 /* Protocol Constants */
 #define TLM_PKT_SIZE          7
 #define CMD_PKT_SIZE          12
-#define DIAG_PKT_SIZE         44  // Start(1) + Seq(1) + Data(41) + CRC(1)
+#define DIAG_PKT_SIZE         44
 
 /* Public API */
 uint32_t Get_Last_Valid_Packet_Time(void);

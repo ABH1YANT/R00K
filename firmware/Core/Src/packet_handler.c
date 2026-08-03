@@ -6,16 +6,28 @@
 #include "packet_handler.h"
 #include <string.h> // For memcpy
 
+// External variable updated in usart.c upon successful packet reception
 extern uint32_t last_valid_packet_time;
 
+/**
+ * @brief Returns the timestamp of the last valid command received.
+ */
 uint32_t Get_Last_Valid_Packet_Time(void) {
     return last_valid_packet_time;
 }
 
+/**
+ * @brief Calculates a CRC-8 checksum using polynomial 0x07.
+ * @param data Pointer to the data buffer (const protected).
+ * @param len Number of bytes to process.
+ * @return Calculated 8-bit CRC.
+ */
 uint8_t CRC8(const uint8_t* data, uint16_t len) {
     uint8_t crc = 0x00;
+
     for (uint16_t i = 0; i < len; i++) {
         crc ^= data[i];
+
         for (uint8_t j = 0; j < 8; j++) {
             if (crc & 0x80) {
                 crc = (crc << 1) ^ 0x07;
@@ -29,6 +41,8 @@ uint8_t CRC8(const uint8_t* data, uint16_t len) {
 
 /**
  * @brief Builds a 44-byte diagnostic packet for TEST_MODE.
+ * @details Serializes floats and integers into a little-endian byte stream.
+ *          Layout: Start(1), Seq(1), 9xFloats(36), 2xU16(4), 1xU8(1), CRC(1)
  * @param tx_buf Destination buffer (minimum 44 bytes).
  * @param seq Sequence number to echo.
  * @param diag Pointer to the diagnostic data structure.
@@ -42,7 +56,7 @@ uint8_t Build_AHRS_Diagnostic_Packet(uint8_t* tx_buf, uint8_t seq, const AHRS_Di
     tx_buf[idx++] = seq;
 
     // 2. Serialize Floats (4 bytes each, Little Endian)
-    // We use memcpy to avoid alignment issues on the buffer pointer
+    // memcpy is used to prevent alignment faults on the ARM Cortex-M4
     memcpy(&tx_buf[idx], &diag->roll, 4);      idx += 4;
     memcpy(&tx_buf[idx], &diag->pitch, 4);     idx += 4;
     memcpy(&tx_buf[idx], &diag->yaw, 4);       idx += 4;
@@ -67,16 +81,23 @@ uint8_t Build_AHRS_Diagnostic_Packet(uint8_t* tx_buf, uint8_t seq, const AHRS_Di
     return idx; // Returns 44
 }
 
+/**
+ * @brief Builds a 7-byte telemetry packet for normal flight.
+ */
 void Build_Telemetry_Packet(uint8_t* tx_buf, uint8_t seq, uint8_t state, uint16_t vbat, uint8_t flags) {
-    tx_buf[0] = 0xAA;
-    tx_buf[1] = seq;
-    tx_buf[2] = state;
-    tx_buf[3] = (uint8_t)(vbat >> 8);
-    tx_buf[4] = (uint8_t)(vbat & 0xFF);
-    tx_buf[5] = flags;
+    tx_buf[0] = 0xAA;                   // START_BYTE
+    tx_buf[1] = seq;                    // Echoed Sequence Number
+    tx_buf[2] = state;                  // Drone State
+    tx_buf[3] = (uint8_t)(vbat >> 8);   // VBAT High Byte
+    tx_buf[4] = (uint8_t)(vbat & 0xFF); // VBAT Low Byte
+    tx_buf[5] = flags;                  // Telemetry Flags
+
     tx_buf[6] = CRC8(tx_buf, 6);
 }
 
+/**
+ * @brief Parses a raw command packet from the GCS.
+ */
 uint8_t Parse_Command_Packet(const uint8_t* rx_buf, uint16_t len, CommandStruct* cmd) {
     if (len != CMD_PKT_SIZE) return 0;
     if (rx_buf[0] != 0x55) return 0;

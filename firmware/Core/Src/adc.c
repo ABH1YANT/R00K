@@ -193,3 +193,4 @@ uint16_t Get_Filtered_VBAT(void) {
 }
 
 /* USER CODE END 1 */
+
